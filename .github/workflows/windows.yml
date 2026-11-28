@@ -1,0 +1,50 @@
+name: Build AdvLive installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+
+      - name: Test counter
+        run: python test_catalog.py
+
+      - name: Bundle Python and Tkinter
+        run: |
+          python -m pip install pyinstaller
+          python -m PyInstaller --clean --noconfirm --windowed --onedir --name AdvLive --icon icon.ico --add-data "icon.png;." advlive.pyw
+
+      - name: Install NSIS compiler
+        run: choco install nsis -y --no-progress
+
+      - name: Compile classic installer
+        shell: pwsh
+        run: |
+          $compiler = "${env:ProgramFiles(x86)}\NSIS\makensis.exe"
+          if (!(Test-Path $compiler)) {
+            $compiler = (Get-Command makensis.exe -ErrorAction Stop).Source
+          }
+          & $compiler setup.nsi
+          if ($LASTEXITCODE -ne 0) {
+            exit $LASTEXITCODE
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AdvLive-Studio-Installer
+          path: AdvLive-Studio-Setup-x64.exe
+          if-no-files-found: error
