@@ -71,9 +71,9 @@ def players(w):
 def jar_for(w,version,override=''):
     if override and Path(override).is_file():return Path(override)
     a=Path(os.environ.get('APPDATA',str(Path.home())));game=w.parent.parent
-    dirs=[game/'versions',a/'.minecraft'/'versions',a/'PrismLauncher'/'libraries'/'com'/'mojang'/'minecraft',a/'MultiMC'/'libraries'/'com'/'mojang'/'minecraft',game.parent.parent/'libraries'/'com'/'mojang'/'minecraft',game.parent.parent.parent/'libraries'/'com'/'mojang'/'minecraft']
+    dirs=[game/'versions',a/'.minecraft'/'versions',a/'PrismLauncher'/'libraries'/'com'/'mojang'/'minecraft',a/'PrismLauncher'/'libraries'/'com'/'mojang'/'minecraft-client',game.parent.parent.parent/'libraries'/'com'/'mojang'/'minecraft-client',game.parent.parent.parent/'libraries'/'com'/'mojang'/'minecraft',a/'MultiMC'/'libraries'/'com'/'mojang'/'minecraft',game.parent.parent/'libraries'/'com'/'mojang'/'minecraft',game.parent.parent.parent/'libraries'/'com'/'mojang'/'minecraft']
     for d in dirs:
-        for p in [d/version/(version+'.jar'),d/version/('minecraft-'+version+'-client.jar'),d/version/('minecraft-'+version+'.jar')]:
+        for p in [d/version/(version+'.jar'),d/version/('minecraft-'+version+'-client.jar'),d/version/('minecraft-'+version+'.jar'),d/version/('minecraft-client-'+version+'.jar')]:
             if p.is_file():return p
         if d.exists():
             for p in d.glob('*/'+version+'/*.jar'):
@@ -105,6 +105,7 @@ def apply_pack(path,defs,fmt=(94,1)):
             for key in list(defs):
                 n,p=key.split(':',1)
                 if ns.fullmatch(n) and (rp.fullmatch('advancement/'+p+'.json') or rp.fullmatch('advancements/'+p+'.json')):del defs[key]
+        if fmt==(0,0) and meta.get('overlays',{}).get('entries'):raise ValueError('Unknown data pack format for overlays')
         prefixes=['']+[e['directory'].rstrip('/')+'/' for e in meta.get('overlays',{}).get('entries',[]) if overlay_matches(e,fmt)]
         for prefix in prefixes:
             for name in names:
@@ -116,16 +117,39 @@ def apply_pack(path,defs,fmt=(94,1)):
         if z:z.close()
 def catalog(w,override='',include_technical=False):
     info=nbt(w/'level.dat');v=info.get('Version',{}).get('Name',''); enabled=info.get('DataPacks',{}).get('Enabled',['vanilla']);defs={};warnings=[]
-    fmt=(94,1) if v=='1.21.11' else None
-    if fmt is None:warnings.append('Game version not verified: '+v);fmt=(94,1)
+    basejar=jar_for(w,v,override)
+    fmt=None
+    if basejar:
+        try:
+            with zipfile.ZipFile(basejar) as z:
+                meta=json.loads(z.read('version.json')); f=meta.get('pack_version',{}); f=([f['data_major'],f.get('data_minor',0)] if 'data_major' in f else f.get('data')) if isinstance(f,dict) else f; fmt=format_num(f)
+        except Exception:pass
+    if fmt is None:
+        # Older vanilla versions have no overlay feature; only report uncertainty if overlays are present.
+        fmt=(94,1) if v=='1.21.11' else (0,0)
     for name in enabled:
         if name=='vanilla':
-            p=jar_for(w,v,override)
+            p=basejar
             if not p:warnings.append('Minecraft JAR not found. Select it in Settings.');continue
         elif name.startswith('file/'):
             p=w/'datapacks'/name[5:]
             if not p.exists():warnings.append('Missing pack: '+name);continue
         else:
+            # Fabric's aggregate resource pack may contain mod-defined advancements.
+            if name in ('fabric','fabric-resource-loader-v0') or name.startswith('mod/'):
+                mods=w.parent.parent/'mods'; candidates=list(mods.glob('*.jar'))
+                if name.startswith('mod/'):
+                    mid=name[4:]; selected=[]
+                    for candidate in candidates:
+                        try:
+                            with zipfile.ZipFile(candidate) as z:
+                                if json.loads(z.read('fabric.mod.json')).get('id')==mid:selected.append(candidate)
+                        except Exception:pass
+                    candidates=selected
+                for candidate in candidates:
+                    try:apply_pack(candidate,defs,fmt)
+                    except Exception as e:warnings.append(f'Cannot scan {candidate.name}: {e}')
+                warnings.append('Mod resources: estimated catalog; runtime additions may differ');continue
             warnings.append('Unresolved built-in/mod pack: '+name);continue
         try:apply_pack(p,defs,fmt)
         except Exception as e:warnings.append(f'Cannot scan {p.name}: {e}')
@@ -142,21 +166,39 @@ def count(w,player,override='',technical=False):
 def main():
     import tkinter.font as tkfont
     config=load_settings(); root=tk.Tk(); root.title('AdvLive | Studio'); root.geometry('1000x720'); root.minsize(880,680)
-    BG='#f6dce4'; PAPER='#fffaf4'; INK='#513444'; MUTED='#8f6678'; ACC='#b94d76'; SOFT='#f3e5e8'; WHITE='#ffffff'
+    BG='#101923'; PAPER='#182733'; INK='#e8f1f4'; MUTED='#9aadb8'; ACC='#44d6bc'; SOFT='#263b48'; WHITE='#203440'
     root.configure(bg=BG)
-    try: root.iconphoto(True,tk.PhotoImage(file=str(Path(__file__).parent/'icon.png')))
+    try:
+        if os.name=='nt':
+            import ctypes
+            ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID('Zelveex.AdvLive.Studio')
+        root.iconphoto(True,tk.PhotoImage(file=str(Path(__file__).parent/'icon.png')))
     except Exception: pass
     style=ttk.Style();style.theme_use('clam');style.configure('TCombobox',fieldbackground=WHITE,background=SOFT,foreground=INK,arrowcolor=ACC,padding=9,bordercolor=SOFT);style.map('TCombobox',fieldbackground=[('readonly',WHITE)],foreground=[('readonly',INK)]);style.configure('TCheckbutton',background=PAPER,foreground=INK,font=('Segoe UI',11));style.map('TCheckbutton',background=[('active',PAPER)]);style.configure('TEntry',padding=8,fieldbackground=WHITE,foreground=INK)
     auto=tk.BooleanVar(value=config.get('auto',True));tech=tk.BooleanVar(value=config.get('technical',False));fmt=tk.StringVar(value=config.get('format','Completed / total'));jar=tk.StringVar(value=config.get('jar',''));world=tk.StringVar();player=tk.StringVar();score=tk.StringVar(value='—');detail=tk.StringVar(value='Waiting for Minecraft');status=tk.StringVar(value='Looking for your worlds…');running=True;worlds=[];pfiles=[];q=queue.Queue();busy=False;last_scan=0;percent=0;last_text=None
-    def label(parent,text='',size=11,fg=INK,bg=PAPER,bold=False,**kw):return tk.Label(parent,text=text,font=('Segoe UI',size,'bold' if bold else 'normal'),fg=fg,bg=bg,**kw)
+    translations={'Overview': ('Обзор', 'Огляд'), 'Settings': ('Настройки', 'Налаштування'), 'OBS Studio': ('OBS Studio', 'OBS Studio'), 'WORKSPACE': ('РАБОЧАЯ ОБЛАСТЬ', 'РОБОЧА ОБЛАСТЬ'), 'LOCAL ONLY': ('ТОЛЬКО ЛОКАЛЬНО', 'ЛИШЕ ЛОКАЛЬНО'), 'Your world stays yours.': ('Твой мир остаётся твоим.', 'Твій світ залишається твоїм.'), 'Your progress': ('Твой прогресс', 'Твій прогрес'), 'Every achievement is a little victory.': ('Каждое достижение имеет значение.', 'Кожне досягнення має значення.'), 'CURRENT WORLD': ('ТЕКУЩИЙ МИР', 'ПОТОЧНИЙ СВІТ'), 'Player save • automatically selected': ('Сохранение игрока', 'Збереження гравця'), 'ADVANCEMENTS': ('ДОСТИЖЕНИЯ', 'ДОСЯГНЕННЯ'), 'Pause tracking': ('Пауза', 'Пауза'), 'Resume tracking': ('Продолжить', 'Продовжити'), 'Refresh worlds': ('Обновить миры', 'Оновити світи'), 'Copy OBS path': ('Путь для OBS', 'Шлях для OBS'), 'Make it yours': ('Настройки приложения', 'Налаштування застосунку'), 'Automatically select latest saved world': ('Автоматически выбирать последний мир', 'Автоматично вибирати останній світ'), 'Include technical advancements': ('Учитывать технические достижения', 'Враховувати технічні досягнення'), 'Overlay format': ('Формат счётчика', 'Формат лічильника'), 'Additional Minecraft folders': ('Дополнительные папки Minecraft', 'Додаткові папки Minecraft'), 'Add folder': ('Добавить папку', 'Додати папку'), 'Remove': ('Удалить', 'Видалити'), 'Minecraft JAR override': ('Файл версии Minecraft (необязательно)', 'Файл версії Minecraft (необов’язково)'), 'Browse JAR': ('Выбрать JAR', 'Вибрати JAR'), 'Clear': ('Очистить', 'Очистити'), 'Ready for the spotlight': ('Подключение OBS', 'Підключення OBS'), 'Connect your overlay': ('Настройка оверлея', 'Налаштування оверлею'), 'Copy file path': ('Копировать путь', 'Копіювати шлях'), 'OVERLAY PREVIEW': ('ПРЕДПРОСМОТР', 'ПОПЕРЕДНІЙ ПЕРЕГЛЯД'), 'Keep AdvLive running while you stream. Updates follow game saves.': ('Не закрывай AdvLive на стриме. Обновления после сохранения игры.', 'Не закривай AdvLive під час стриму. Оновлення після збереження гри.'), '1. Add a Text (GDI+) source in OBS.\n2. Enable Read from file.\n3. Select the counter.txt file below.\n4. Choose your font, size and colour.': ('1. Добавь источник Текст (GDI+) в OBS.\n2. Включи чтение из файла.\n3. Выбери counter.txt по пути ниже.\n4. Настрой шрифт, размер и цвет.', '1. Додай джерело Текст (GDI+) в OBS.\n2. Увімкни читання з файлу.\n3. Вибери counter.txt за шляхом нижче.\n4. Налаштуй шрифт, розмір та колір.'), 'Setup guide': ('Инструкция', 'Інструкція'), 'Language': ('Язык', 'Мова'), 'Close': ('Закрыть', 'Закрити'), 'Completed / total': ('Выполнено / всего', 'Виконано / всього'), 'Completed only': ('Только выполненные', 'Лише виконані'), 'Percentage': ('Проценты', 'Відсотки'), 'No worlds found': ('Миры не найдены', 'Світи не знайдено'), 'No player save yet': ('Нет сохранения игрока', 'Немає збереження гравця'), 'Tracking saved progress': ('Отслеживание сохранений', 'Відстеження збережень'), 'Waiting for first player save': ('Ожидание сохранения игрока', 'Очікування збереження гравця'), 'Catalog incomplete': ('Каталог неполный', 'Каталог неповний'), 'Waiting for Minecraft': ('Ожидание Minecraft', 'Очікування Minecraft'), 'Looking for your worlds…': ('Поиск миров…', 'Пошук світів…'), 'Add a Minecraft folder in Settings': ('Добавь папку Minecraft в настройках', 'Додай папку Minecraft у налаштуваннях'), 'Tracking paused': ('Отслеживание приостановлено', 'Відстеження призупинено'), 'Tracking resumed': ('Отслеживание продолжено', 'Відстеження відновлено'), 'OBS path copied to clipboard': ('Путь OBS скопирован', 'Шлях OBS скопійовано')}
+    lang=tk.StringVar(value=config.get('language','English')); localized=[]
+    def tr(text):
+        return translations.get(text,(text,text))[0 if lang.get()=='Русский' else 1] if lang.get()!='English' else text
+    def refresh_language():
+        config['language']=lang.get();save()
+        for fn,key in localized:
+            try:fn(tr(key))
+            except tk.TclError:pass
+        format_display.set(tr(fmt.get()));fc['values']=[tr(x) for x in formats]
+        pause[0].itemconfigure(pause[1],text=tr('Pause tracking' if running else 'Resume tracking'))
+    def label(parent,text='',size=11,fg=INK,bg=PAPER,bold=False,**kw):
+        obj=tk.Label(parent,text=tr(text),font=('Segoe UI',size,'bold' if bold else 'normal'),fg=fg,bg=bg,**kw)
+        if text:localized.append((lambda v,o=obj:o.configure(text=v),text))
+        return obj
     def rounded(c,x,y,w,h,r,fill,outline=''):
         pts=[x+r,y,x+w-r,y,x+w,y,x+w,y+r,x+w,y+h-r,x+w,y+h,x+w-r,y+h,x+r,y+h,x,y+h,x,y+h-r,x,y+r,x,y]
         return c.create_polygon(pts,smooth=True,splinesteps=24,fill=fill,outline=outline,width=1)
     def button(parent,text,cmd,primary=False,width=150):
-        bg=parent.cget('bg');c=tk.Canvas(parent,width=width,height=43,bg=bg,highlightthickness=0,cursor='hand2',takefocus=True);fill=ACC if primary else SOFT;shape=rounded(c,1,1,width-2,41,14,fill);t=c.create_text(width/2,21,text=text,fill=WHITE if primary else INK,font=('Segoe UI',10,'bold'));c.bind('<Enter>',lambda e:c.itemconfigure(shape,fill='#a53d66' if primary else '#ead2dc'));c.bind('<Leave>',lambda e:c.itemconfigure(shape,fill=fill));c.bind('<Button-1>',lambda e:cmd());c.bind('<Return>',lambda e:cmd());return c,t
+        bg=parent.cget('bg');c=tk.Canvas(parent,width=width,height=43,bg=bg,highlightthickness=0,cursor='hand2',takefocus=True);fill=ACC if primary else SOFT;shape=rounded(c,1,1,width-2,41,14,fill);t=c.create_text(width/2,21,text=tr(text),fill=BG if primary else INK,font=('Segoe UI',10,'bold'));c.bind('<Enter>',lambda e:c.itemconfigure(shape,fill='#299c8e' if primary else '#35505e'));c.bind('<Leave>',lambda e:c.itemconfigure(shape,fill=fill));c.bind('<Button-1>',lambda e:cmd());c.bind('<Return>',lambda e:cmd());localized.append((lambda v,c=c,t=t:c.itemconfigure(t,text=v),text));return c,t
     def card(parent):
-        border=tk.Frame(parent,bg=WHITE,padx=2,pady=2);inner=tk.Frame(border,bg=PAPER,padx=22,pady=17);inner.pack(fill='both',expand=True);return border,inner
-    shell=tk.Frame(root,bg=BG,padx=24,pady=22);shell.pack(fill='both',expand=True);header=tk.Frame(shell,bg=BG);header.pack(fill='x',pady=(0,20));label(header,'AdvLive',30,INK,BG,True).pack(side='left');label(header,'STUDIO  /  1.2.1 ALPHA',10,MUTED,BG,True).pack(side='right',pady=10)
+        border=tk.Frame(parent,bg=SOFT,padx=1,pady=1);inner=tk.Frame(border,bg=PAPER,padx=22,pady=17);inner.pack(fill='both',expand=True);return border,inner
+    shell=tk.Frame(root,bg=BG,padx=24,pady=22);shell.pack(fill='both',expand=True);header=tk.Frame(shell,bg=BG);header.pack(fill='x',pady=(0,20));label(header,'AdvLive',30,INK,BG,True).pack(side='left');label(header,'STUDIO  /  1.3.0 ALPHA',10,MUTED,BG,True).pack(side='right',pady=10)
     body=tk.Frame(shell,bg=BG);body.pack(fill='both',expand=True);rail=tk.Frame(body,bg=BG,width=186);rail.pack(side='left',fill='y',padx=(0,18));rail.pack_propagate(False);label(rail,'WORKSPACE',9,MUTED,BG,True).pack(anchor='w',pady=(8,10));pages=tk.Frame(body,bg=BG);pages.pack(side='left',fill='both',expand=True);views={};nav={}
     def show(name):
         for v in views.values():v.pack_forget()
@@ -168,30 +210,33 @@ def main():
     dash=views['Overview'];label(dash,'Your progress',24,INK,BG,True).pack(anchor='w');label(dash,'Every achievement is a little victory.',11,MUTED,BG).pack(anchor='w',pady=(2,12));b,f=card(dash);b.pack(fill='x',pady=(0,12));label(f,'CURRENT WORLD',9,MUTED,bold=True).pack(anchor='w');wc=ttk.Combobox(f,textvariable=world,state='readonly');wc.pack(fill='x',pady=(5,8));pc=ttk.Combobox(f,textvariable=player,state='readonly');pc.pack(fill='x');label(f,'Player save • automatically selected',9,MUTED).pack(anchor='w',pady=(4,0))
     b,f=card(dash);b.pack(fill='both',expand=True,pady=(0,12));label(f,'ADVANCEMENTS',10,MUTED,bold=True).pack(anchor='w');hero=tk.Canvas(f,bg=PAPER,height=150,highlightthickness=0);hero.pack(fill='x',expand=True)
     def draw(event=None):
-        hero.delete('all');w=hero.winfo_width();h=hero.winfo_height();x=75;y=h/2;r=54;hero.create_oval(x-r,y-r,x+r,y+r,outline=SOFT,width=11);hero.create_arc(x-r,y-r,x+r,y+r,start=90,extent=-min(percent,99.99)*3.6,style='arc',outline=ACC,width=11);hero.create_text(x,y,text=f'{percent:.0f}%',font=('Segoe UI',19,'bold'),fill=INK);hero.create_text(155,y-19,text=score.get(),anchor='w',font=('Segoe UI',34,'bold'),fill=ACC);hero.create_text(157,y+25,text=detail.get(),anchor='w',font=('Segoe UI',10),fill=MUTED)
+        hero.delete('all');w=hero.winfo_width();h=hero.winfo_height();x=75;y=h/2;r=54;hero.create_oval(x-r,y-r,x+r,y+r,outline=SOFT,width=11);hero.create_arc(x-r,y-r,x+r,y+r,start=90,extent=-min(percent,99.99)*3.6,style='arc',outline=ACC,width=11);hero.create_text(x,y,text=f'{percent:.0f}%' if '/' not in score.get() or '~' not in score.get() and '?' not in score.get() else '—',font=('Segoe UI',19,'bold'),fill=INK);hero.create_text(155,y-19,text=score.get(),anchor='w',font=('Segoe UI',34,'bold'),fill=ACC);hero.create_text(157,y+25,text=detail.get(),anchor='w',font=('Segoe UI',10),fill=MUTED)
     hero.bind('<Configure>',draw);label(f,textvariable=status,size=10,fg=MUTED,wraplength=550,justify='left').pack(anchor='w',pady=(4,0));actions=tk.Frame(dash,bg=BG);actions.pack(fill='x');
     def toggle():
         nonlocal running
-        running=not running;pause[0].itemconfigure(pause[1],text='Pause tracking' if running else 'Resume tracking');status.set('Tracking resumed' if running else 'Tracking paused')
+        running=not running;pause[0].itemconfigure(pause[1],text=tr('Pause tracking' if running else 'Resume tracking'));status.set(tr('Tracking resumed') if running else tr('Tracking paused'))
     pause=button(actions,'Pause tracking',toggle,True,170);pause[0].pack(side='left');button(actions,'Refresh worlds',lambda:scan(),width=150)[0].pack(side='left',padx=8)
-    def copy():root.clipboard_clear();root.clipboard_append(str(OUT));status.set('OBS path copied to clipboard')
+    def copy():root.clipboard_clear();root.clipboard_append(str(OUT));status.set(tr('OBS path copied to clipboard'))
     button(actions,'Copy OBS path',copy,width=150)[0].pack(side='right')
     def save():
         config.update(auto=auto.get(),technical=tech.get(),format=fmt.get(),jar=jar.get(),world=str(worlds[wc.current()]) if 0<=wc.current()<len(worlds) else config.get('world',''),player=str(pfiles[pc.current()]) if 0<=pc.current()<len(pfiles) else config.get('player',''));CONFIG.write_text(json.dumps(config,indent=2),encoding='utf-8')
     def select_players():
         nonlocal pfiles
         if wc.current()<0:return
-        pfiles=players(worlds[wc.current()]);pc['values']=[p.stem for p in pfiles];idx=next((i for i,p in enumerate(pfiles) if str(p)==config.get('player')),0)
+        pfiles=players(worlds[wc.current()]);pc['values']=[p.stem for p in pfiles];idx=next((i for i,p in enumerate(pfiles) if str(p)==config.get('player')),0) if not auto.get() else 0
         if pfiles:pc.current(idx)
-        else:player.set('No player save yet')
+        else:player.set(tr('No player save yet'))
     def scan():
         nonlocal worlds,last_scan
         old=str(worlds[wc.current()]) if 0<=wc.current()<len(worlds) else config.get('world','');worlds=discover(config.get('roots',[]));wc['values']=[f'{w.name}   •   {w.parent.parent.name}' for w in worlds];last_scan=time.monotonic()
         if worlds:wc.current(0 if auto.get() else next((i for i,w in enumerate(worlds) if str(w)==old),0));select_players()
-        else:world.set('No worlds found');status.set('Add a Minecraft folder in Settings')
+        else:world.set(tr('No worlds found'));status.set(tr('Add a Minecraft folder in Settings'))
     def manual(e=None):auto.set(False);select_players();save()
     wc.bind('<<ComboboxSelected>>',manual);pc.bind('<<ComboboxSelected>>',lambda e:save())
-    settings=views['Settings'];label(settings,'Make it yours',24,INK,BG,True).pack(anchor='w',pady=(0,12));b,f=card(settings);b.pack(fill='both',expand=True);ttk.Checkbutton(f,text='Automatically select latest saved world',variable=auto,command=lambda:(save(),scan())).pack(anchor='w',pady=5);ttk.Checkbutton(f,text='Include technical advancements',variable=tech,command=save).pack(anchor='w',pady=5);label(f,'Overlay format',11,bold=True).pack(anchor='w',pady=(12,4));fc=ttk.Combobox(f,textvariable=fmt,values=['Completed / total','Completed only','Percentage'],state='readonly');fc.pack(fill='x');fc.bind('<<ComboboxSelected>>',lambda e:save());label(f,'Additional Minecraft folders',11,bold=True).pack(anchor='w',pady=(12,4));lb=tk.Listbox(f,height=3,bg=WHITE,fg=INK,highlightthickness=0,relief='flat',selectbackground=ACC);lb.pack(fill='x');
+    settings=views['Settings'];label(settings,'Make it yours',24,INK,BG,True).pack(anchor='w',pady=(0,12));b,f=card(settings);b.pack(fill='both',expand=True);
+    for key,var,cmd in [('Automatically select latest saved world',auto,lambda:(save(),scan())),('Include technical advancements',tech,save)]:
+        cb=ttk.Checkbutton(f,text=tr(key),variable=var,command=cmd);cb.pack(anchor='w',pady=5);localized.append((lambda v,c=cb:c.configure(text=v),key))
+    label(f,'Overlay format',11,bold=True).pack(anchor='w',pady=(12,4));formats=['Completed / total','Completed only','Percentage'];format_display=tk.StringVar(value=tr(fmt.get()));fc=ttk.Combobox(f,textvariable=format_display,values=[tr(x) for x in formats],state='readonly');fc.pack(fill='x');fc.bind('<<ComboboxSelected>>',lambda e:(fmt.set(formats[fc.current()]),save()));label(f,'Additional Minecraft folders',11,bold=True).pack(anchor='w',pady=(12,4));lb=tk.Listbox(f,height=3,bg=WHITE,fg=INK,highlightthickness=0,relief='flat',selectbackground=ACC);lb.pack(fill='x');
     def update_roots():lb.delete(0,'end');[lb.insert('end',x) for x in config.get('roots',[])];save();scan()
     def add_root():
         p=filedialog.askdirectory()
@@ -215,7 +260,7 @@ def main():
             if running and 0<=wc.current()<len(worlds) and worlds[wc.current()]==w and (pfiles[pc.current()] if 0<=pc.current()<len(pfiles) else None)==p:
                 if error:status.set('Waiting / error: '+error)
                 else:
-                    n,total,v,warnings=result;known=not warnings and total>0;percent=100*n/total if known else 0;text=(f'{n} / {total}' if known else f'{n} / ?') if fmt.get()=='Completed / total' else (str(n) if known else f'{n}+') if fmt.get()=='Completed only' else f'{percent:.1f}%' if known else '?%';score.set(text);detail.set(f'Minecraft {v}  •  '+(f'{total-n} remaining' if known else 'Catalog incomplete'));status.set('; '.join(warnings) if warnings else 'Tracking saved progress' if p else 'Waiting for first player save');draw()
+                    n,total,v,warnings=result;known=not warnings and total>0;percent=100*n/total if known else 0;text=(f'{n} / {total}' if known else f'{n} / ~{total}' if total>0 else f'{n} / ?') if fmt.get()=='Completed / total' else str(n) if fmt.get()=='Completed only' else f'{percent:.1f}%' if known else '?%';score.set(text);detail.set(f'Minecraft {v}  •  '+((f'{total-n} '+({'English':'remaining','Русский':'осталось','Українська':'залишилось'}[lang.get()])) if known else tr('Catalog incomplete')));status.set('; '.join(warnings) if warnings else tr('Tracking saved progress') if p else tr('Waiting for first player save'));draw()
                     if last_text!=text or not OUT.exists():tmp=OUT.with_suffix('.tmp');tmp.write_text(text,encoding='utf-8');os.replace(tmp,OUT);last_text=text
         except queue.Empty:pass
         except Exception as e:status.set(str(e))
@@ -225,5 +270,21 @@ def main():
                 if not pfiles:select_players()
                 w=worlds[wc.current()];p=pfiles[pc.current()] if 0<=pc.current()<len(pfiles) else None;busy=True;threading.Thread(target=worker,args=(w,p,jar.get(),tech.get()),daemon=True).start()
         root.after(1500,tick)
+    def guide():
+        win=tk.Toplevel(root);win.title(tr('Setup guide'));win.geometry('640x470');win.configure(bg=PAPER);win.transient(root)
+        slides=[('Welcome to AdvLive','Добро пожаловать в AdvLive','Вітаємо в AdvLive'),('1. Start Minecraft and enter your world. AdvLive searches common launcher folders automatically. If no world appears, add your Minecraft folder in Settings.','1. Запусти Minecraft и войди в мир. AdvLive ищет папки лаунчеров автоматически. Если мир не найден, добавь папку Minecraft в настройках.','1. Запусти Minecraft та увійди у світ. AdvLive шукає папки лаунчерів автоматично. Якщо світ не знайдено, додай папку Minecraft у налаштуваннях.'),('2. Check the counter. It counts visible advancements from the game JAR and enabled datapacks. Recipes are excluded. A tilde means the total is estimated. Updates follow Minecraft saves.','2. Проверь счётчик. Он считает видимые достижения версии игры и активных датапаков. Рецепты исключены. Знак ~ означает приблизительный итог. Обновление после сохранения игры.','2. Перевір лічильник. Він рахує видимі досягнення версії гри та активних датапаків. Рецепти виключені. Знак ~ означає приблизний підсумок. Оновлення після збереження гри.'),('3. Open OBS Studio in AdvLive and copy the file path. In OBS add Text (GDI+), enable Read from file and select that file. Keep AdvLive running.','3. Открой OBS Studio в AdvLive и скопируй путь. В OBS добавь Текст (GDI+), включи чтение из файла и выбери этот файл. Не закрывай AdvLive.','3. Відкрий OBS Studio в AdvLive та скопіюй шлях. В OBS додай Текст (GDI+), увімкни читання з файлу та вибери цей файл. Не закривай AdvLive.')]
+        i=0; loc=0 if lang.get()=='English' else 1 if lang.get()=='Русский' else 2
+        headline=tk.Label(win,text=slides[0][loc],bg=PAPER,fg=ACC,font=('Segoe UI',24,'bold'),wraplength=570);headline.pack(padx=24,pady=24)
+        content=tk.Label(win,bg=PAPER,fg=INK,font=('Segoe UI',15),wraplength=550,justify='left');content.pack(padx=24,pady=10,expand=True)
+        bar=tk.Frame(win,bg=PAPER);bar.pack(pady=20)
+        def step(delta):
+            nonlocal i
+            i=max(0,i+delta)
+            if i>=3:win.destroy();return
+            content.configure(text=slides[i+1][loc]);headline.configure(text=f'AdvLive  •  {i+1}/3')
+        button(bar,'←',lambda:step(-1),width=80)[0].pack(side='left',padx=8);button(bar,'→',lambda:step(1),True,80)[0].pack(side='left',padx=8);step(0)
+    label(rail,'Language',10,MUTED,BG).pack(anchor='w',pady=(24,4));lc=ttk.Combobox(rail,textvariable=lang,values=['English','Русский','Українська'],state='readonly',width=15);lc.pack(fill='x');lc.bind('<<ComboboxSelected>>',lambda e:refresh_language());button(rail,'Setup guide',guide,width=180)[0].pack(pady=10)
+    if not config.get('guide_seen'):
+        config['guide_seen']=True;root.after(650,guide)
     root.protocol('WM_DELETE_WINDOW',lambda:(save(),root.destroy()));show('Overview');scan();tick();root.mainloop()
 if __name__=='__main__':main()

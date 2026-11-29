@@ -7,12 +7,12 @@ RequestExecutionLevel user
 SetCompressor /SOLID lzma
 Icon "icon.ico"
 UninstallIcon "icon.ico"
-VIProductVersion "1.2.1.0"
+VIProductVersion "1.3.0.0"
 VIAddVersionKey "ProductName" "AdvLive Studio"
 VIAddVersionKey "FileDescription" "AdvLive Studio Setup"
 VIAddVersionKey "CompanyName" "Zelveex"
 VIAddVersionKey "LegalCopyright" "Copyright Zelveex"
-VIAddVersionKey "FileVersion" "1.2.1"
+VIAddVersionKey "FileVersion" "1.3.0"
 Page components
 Page directory
 Page instfiles
@@ -25,7 +25,7 @@ Section "AdvLive Studio (required)" SEC_APP
  WriteUninstaller "$INSTDIR\Uninstall.exe"
  WriteRegStr HKCU "Software\AdvLive Studio" "InstallDir" "$INSTDIR"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AdvLiveStudio" "DisplayName" "AdvLive Studio"
- WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AdvLiveStudio" "DisplayVersion" "1.2.1-alpha"
+ WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AdvLiveStudio" "DisplayVersion" "1.3.0-alpha"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AdvLiveStudio" "Publisher" "Zelveex"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AdvLiveStudio" "DisplayIcon" "$INSTDIR\AdvLive.exe"
  WriteRegStr HKCU "Software\Microsoft\Windows\CurrentVersion\Uninstall\AdvLiveStudio" "UninstallString" '$\"$INSTDIR\Uninstall.exe$\"'

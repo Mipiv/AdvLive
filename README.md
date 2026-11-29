@@ -1,7 +1,11 @@
-# AdvLive Studio — installer build
+# AdvLive Studio 1.3.0 alpha
+Windows desktop advancement tracker for OBS. Build using GitHub Actions (windows.yml). The NSIS installer bundles Python/Tkinter via PyInstaller; users need no extra runtime.
 
-Windows x64 classic NSIS installer. Python and Tkinter are bundled using PyInstaller; users do not install Python separately. No PowerShell wrapper or execution policy bypass. The installer and app use icon.ico. Settings and OBS output remain in LocalAppData/AdvLive after uninstall.
+- English, Russian and Ukrainian interface and setup wizard.
+- Dark teal workspace and transparent multi-size trophy icon.
+- Automatically searches common Minecraft launcher directories; optional custom folder and JAR override.
+- Counts displayed advancement definitions from installed Minecraft JAR and enabled world packs, excluding recipe unlocks and deduplicating IDs. Rechecks catalog every 15 seconds; reads completed progress from saves.
+- A tilde denotes an incomplete estimated catalog (e.g. mod resources). Runtime-generated resources may not be counted. Saved world selection is based on modification time, not active process detection.
+- OBS: copy the counter.txt path, add Text (GDI+), enable Read from file. Keep the app running.
 
-Upload these files, including .github/workflows/windows.yml, to a GitHub repository. In Actions choose Build AdvLive installer and Run workflow. Download the artifact named AdvLive-Studio-Installer and extract the generated EXE. Publish that EXE as the release asset, not this source archive. The GitHub artifact itself is a ZIP for transport only.
-
-Build and Windows installation have not been tested here. The installer is unsigned. The app tracks saved advancement progress, not instantaneous game events.
+Build: upload six root files to the existing repository and run Build AdvLive installer. Download artifact and extract setup EXE. Windows runtime has not been tested for this update. No network requests or telemetry in the app.
