@@ -1,14 +1,11 @@
-# AdvLive Studio 1.3.0 alpha
-Windows desktop advancement tracker for OBS. Build using GitHub Actions (windows.yml). The NSIS installer bundles Python/Tkinter via PyInstaller; users need no extra runtime.
+# AdvLive Studio 1.4.0 Alpha
+Windows desktop advancement tracker. Build with the existing GitHub Actions workflow; the NSIS installer bundles the Python runtime.
 
-- English, Russian and Ukrainian interface and setup wizard.
-- Dark teal workspace and transparent multi-size trophy icon.
-- Automatically searches common Minecraft launcher directories; optional custom folder and JAR override.
-- Counts displayed advancement definitions from installed Minecraft JAR and enabled world packs, excluding recipe unlocks and deduplicating IDs. Rechecks catalog every 15 seconds; reads completed progress from saves.
-- A tilde denotes an incomplete estimated catalog (e.g. mod resources). Runtime-generated resources may not be counted. Saved world selection is based on modification time, not active process detection.
-- OBS: copy the counter.txt path, add Text (GDI+), enable Read from file. Keep the app running.
+## OBS
+Use a Text (GDI+) source with Read from file enabled. Copy folder in AdvLive, paste it into the file browser and choose counter.txt. Alternatively create a Browser source with URL http://127.0.0.1:18765/ (local file unchecked). The browser polls twice per second while AdvLive is running. Minecraft progress still updates after game saves; the application does not read live game memory.
 
-Build: upload six root files to the existing repository and run Build AdvLive installer. Download artifact and extract setup EXE. Windows runtime has not been tested for this update. No network requests or telemetry in the app.
+## Catalog
+Reads the version JAR and enabled data packs. Recipe and technical advancement filtering applies. If the catalog is unresolved, the overlay omits the denominator rather than displaying an estimate; the completed count can also be incomplete in this situation. Exact live registry integration requires an in-game bridge, not included in this release. Settings include language, manual folders, and an anchored setup guide. The application does not modify Minecraft saves.
 
-### Installer 1.3.1
-NSIS Modern UI welcome and finish pages, installed-version detection through HKCU, repair, reinstall and uninstall. Close AdvLive before maintenance. Repair overwrites bundled files; reinstall removes the bundled runtime and executable first. User settings and Minecraft saves are retained. Build via existing GitHub Actions workflow. Windows installer execution has not yet been tested.
+## Build
+Upload root files (including installer-sidebar.bmp) to the existing repository. Run the existing Windows workflow. Download the artifact and extract the installer. Windows installation and OBS behavior require testing.
