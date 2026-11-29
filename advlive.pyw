@@ -140,67 +140,90 @@ def count(w,player,override='',technical=False):
     ids,v,warnings=cached[1];progress=read_json(player) if player else {};done={k for k,o in progress.items() if isinstance(o,dict) and o.get('done') is True and ':' in k and not k.split(':',1)[1].startswith('recipes/')};return len(ids&done),len(ids),v,warnings
 
 def main():
-    config=load_settings();root=tk.Tk();root.title('AdvLive • Minecraft advancement tracker');root.geometry('820x610');root.minsize(720,550);root.configure(bg='#131722')
-    try:root.iconphoto(True,tk.PhotoImage(file=str(Path(getattr(sys,'_MEIPASS',Path(__file__).parent))/'icon.png')))
-    except Exception:pass
-    style=ttk.Style();style.theme_use('clam');style.configure('TFrame',background='#131722');style.configure('TLabel',background='#131722',foreground='#e7eaf1',font=('Segoe UI',11));style.configure('TButton',padding=8,font=('Segoe UI',10));style.configure('TCheckbutton',background='#131722',foreground='#e7eaf1');style.configure('TNotebook',background='#131722');style.configure('TNotebook.Tab',padding=(18,9));style.configure('Horizontal.TProgressbar',background='#dfad40',troughcolor='#303746')
-    outer=ttk.Frame(root,padding=22);outer.pack(fill='both',expand=True);ttk.Label(outer,text='AdvLive',font=('Segoe UI',27,'bold'),foreground='#efbb48').pack(anchor='w');ttk.Label(outer,text='Your advancements. Live on stream.').pack(anchor='w',pady=(0,12));tabs=ttk.Notebook(outer);tabs.pack(fill='both',expand=True);dash=ttk.Frame(tabs,padding=16);settings=ttk.Frame(tabs,padding=16);helpf=ttk.Frame(tabs,padding=16);tabs.add(dash,text='Dashboard');tabs.add(settings,text='Settings');tabs.add(helpf,text='OBS setup')
-    auto=tk.BooleanVar(value=config.get('auto',True));tech=tk.BooleanVar(value=config.get('technical',False));fmt=tk.StringVar(value=config.get('format','Completed / total'));jar=tk.StringVar(value=config.get('jar','')); world=tk.StringVar(); player=tk.StringVar();status=tk.StringVar(value='Searching for worlds...');score=tk.StringVar(value='—');detail=tk.StringVar(value='Waiting for Minecraft');running=tk.BooleanVar(value=True); worlds=[];pfiles=[];q=queue.Queue();busy=False;last_scan=0
+    import tkinter.font as tkfont
+    config=load_settings(); root=tk.Tk(); root.title('AdvLive | Studio'); root.geometry('1000x720'); root.minsize(880,680)
+    BG='#f6dce4'; PAPER='#fffaf4'; INK='#513444'; MUTED='#8f6678'; ACC='#b94d76'; SOFT='#f3e5e8'; WHITE='#ffffff'
+    root.configure(bg=BG)
+    try: root.iconphoto(True,tk.PhotoImage(file=str(Path(__file__).parent/'icon.png')))
+    except Exception: pass
+    style=ttk.Style();style.theme_use('clam');style.configure('TCombobox',fieldbackground=WHITE,background=SOFT,foreground=INK,arrowcolor=ACC,padding=9,bordercolor=SOFT);style.map('TCombobox',fieldbackground=[('readonly',WHITE)],foreground=[('readonly',INK)]);style.configure('TCheckbutton',background=PAPER,foreground=INK,font=('Segoe UI',11));style.map('TCheckbutton',background=[('active',PAPER)]);style.configure('TEntry',padding=8,fieldbackground=WHITE,foreground=INK)
+    auto=tk.BooleanVar(value=config.get('auto',True));tech=tk.BooleanVar(value=config.get('technical',False));fmt=tk.StringVar(value=config.get('format','Completed / total'));jar=tk.StringVar(value=config.get('jar',''));world=tk.StringVar();player=tk.StringVar();score=tk.StringVar(value='—');detail=tk.StringVar(value='Waiting for Minecraft');status=tk.StringVar(value='Looking for your worlds…');running=True;worlds=[];pfiles=[];q=queue.Queue();busy=False;last_scan=0;percent=0;last_text=None
+    def label(parent,text='',size=11,fg=INK,bg=PAPER,bold=False,**kw):return tk.Label(parent,text=text,font=('Segoe UI',size,'bold' if bold else 'normal'),fg=fg,bg=bg,**kw)
+    def rounded(c,x,y,w,h,r,fill,outline=''):
+        pts=[x+r,y,x+w-r,y,x+w,y,x+w,y+r,x+w,y+h-r,x+w,y+h,x+w-r,y+h,x+r,y+h,x,y+h,x,y+h-r,x,y+r,x,y]
+        return c.create_polygon(pts,smooth=True,splinesteps=24,fill=fill,outline=outline,width=1)
+    def button(parent,text,cmd,primary=False,width=150):
+        bg=parent.cget('bg');c=tk.Canvas(parent,width=width,height=43,bg=bg,highlightthickness=0,cursor='hand2',takefocus=True);fill=ACC if primary else SOFT;shape=rounded(c,1,1,width-2,41,14,fill);t=c.create_text(width/2,21,text=text,fill=WHITE if primary else INK,font=('Segoe UI',10,'bold'));c.bind('<Enter>',lambda e:c.itemconfigure(shape,fill='#a53d66' if primary else '#ead2dc'));c.bind('<Leave>',lambda e:c.itemconfigure(shape,fill=fill));c.bind('<Button-1>',lambda e:cmd());c.bind('<Return>',lambda e:cmd());return c,t
+    def card(parent):
+        border=tk.Frame(parent,bg=WHITE,padx=2,pady=2);inner=tk.Frame(border,bg=PAPER,padx=22,pady=17);inner.pack(fill='both',expand=True);return border,inner
+    shell=tk.Frame(root,bg=BG,padx=24,pady=22);shell.pack(fill='both',expand=True);header=tk.Frame(shell,bg=BG);header.pack(fill='x',pady=(0,20));label(header,'AdvLive',30,INK,BG,True).pack(side='left');label(header,'STUDIO  /  1.2.1 ALPHA',10,MUTED,BG,True).pack(side='right',pady=10)
+    body=tk.Frame(shell,bg=BG);body.pack(fill='both',expand=True);rail=tk.Frame(body,bg=BG,width=186);rail.pack(side='left',fill='y',padx=(0,18));rail.pack_propagate(False);label(rail,'WORKSPACE',9,MUTED,BG,True).pack(anchor='w',pady=(8,10));pages=tk.Frame(body,bg=BG);pages.pack(side='left',fill='both',expand=True);views={};nav={}
+    def show(name):
+        for v in views.values():v.pack_forget()
+        views[name].pack(fill='both',expand=True)
+        for k,(c,t) in nav.items():c.itemconfigure(t,fill=ACC if k==name else INK)
+    for name in ['Overview','Settings','OBS Studio']:
+        views[name]=tk.Frame(pages,bg=BG);nav[name]=button(rail,name,lambda n=name:show(n),width=180);nav[name][0].pack(pady=4)
+    label(rail,'LOCAL ONLY',9,MUTED,BG,True).pack(side='bottom',anchor='w');label(rail,'Your world stays yours.',10,MUTED,BG).pack(side='bottom',anchor='w',pady=4)
+    dash=views['Overview'];label(dash,'Your progress',24,INK,BG,True).pack(anchor='w');label(dash,'Every achievement is a little victory.',11,MUTED,BG).pack(anchor='w',pady=(2,12));b,f=card(dash);b.pack(fill='x',pady=(0,12));label(f,'CURRENT WORLD',9,MUTED,bold=True).pack(anchor='w');wc=ttk.Combobox(f,textvariable=world,state='readonly');wc.pack(fill='x',pady=(5,8));pc=ttk.Combobox(f,textvariable=player,state='readonly');pc.pack(fill='x');label(f,'Player save • automatically selected',9,MUTED).pack(anchor='w',pady=(4,0))
+    b,f=card(dash);b.pack(fill='both',expand=True,pady=(0,12));label(f,'ADVANCEMENTS',10,MUTED,bold=True).pack(anchor='w');hero=tk.Canvas(f,bg=PAPER,height=150,highlightthickness=0);hero.pack(fill='x',expand=True)
+    def draw(event=None):
+        hero.delete('all');w=hero.winfo_width();h=hero.winfo_height();x=75;y=h/2;r=54;hero.create_oval(x-r,y-r,x+r,y+r,outline=SOFT,width=11);hero.create_arc(x-r,y-r,x+r,y+r,start=90,extent=-min(percent,99.99)*3.6,style='arc',outline=ACC,width=11);hero.create_text(x,y,text=f'{percent:.0f}%',font=('Segoe UI',19,'bold'),fill=INK);hero.create_text(155,y-19,text=score.get(),anchor='w',font=('Segoe UI',34,'bold'),fill=ACC);hero.create_text(157,y+25,text=detail.get(),anchor='w',font=('Segoe UI',10),fill=MUTED)
+    hero.bind('<Configure>',draw);label(f,textvariable=status,size=10,fg=MUTED,wraplength=550,justify='left').pack(anchor='w',pady=(4,0));actions=tk.Frame(dash,bg=BG);actions.pack(fill='x');
+    def toggle():
+        nonlocal running
+        running=not running;pause[0].itemconfigure(pause[1],text='Pause tracking' if running else 'Resume tracking');status.set('Tracking resumed' if running else 'Tracking paused')
+    pause=button(actions,'Pause tracking',toggle,True,170);pause[0].pack(side='left');button(actions,'Refresh worlds',lambda:scan(),width=150)[0].pack(side='left',padx=8)
+    def copy():root.clipboard_clear();root.clipboard_append(str(OUT));status.set('OBS path copied to clipboard')
+    button(actions,'Copy OBS path',copy,width=150)[0].pack(side='right')
     def save():
-        config.update(auto=auto.get(),technical=tech.get(),format=fmt.get(),jar=jar.get(),world=str(worlds[wc.current()]) if wc.current()>=0 and wc.current()<len(worlds) else config.get('world',''),player=str(pfiles[pc.current()]) if pc.current()>=0 and pc.current()<len(pfiles) else config.get('player',''));CONFIG.write_text(json.dumps(config,indent=2),encoding='utf-8')
-    ttk.Label(dash,text='Minecraft world').pack(anchor='w');wc=ttk.Combobox(dash,textvariable=world,state='readonly');wc.pack(fill='x',pady=(4,8));ttk.Label(dash,text='Player save (UUID)').pack(anchor='w');pc=ttk.Combobox(dash,textvariable=player,state='readonly');pc.pack(fill='x',pady=(4,8));ttk.Label(dash,textvariable=score,font=('Segoe UI',48,'bold'),foreground='#efbb48').pack(pady=(12,0));bar=ttk.Progressbar(dash,maximum=100);bar.pack(fill='x',pady=10);ttk.Label(dash,textvariable=detail).pack();ttk.Label(dash,textvariable=status,wraplength=660).pack(pady=10)
-    buttons=ttk.Frame(dash);buttons.pack(fill='x');
-    def toggle():running.set(not running.get());start.configure(text='Pause' if running.get() else 'Resume');status.set('Paused' if not running.get() else 'Tracking...')
-    start=ttk.Button(buttons,text='Pause',command=toggle);start.pack(side='left');ttk.Button(buttons,text='Refresh worlds',command=lambda:scan()).pack(side='left',padx=8)
-    def clipboard():root.clipboard_clear();root.clipboard_append(str(OUT));status.set('OBS file path copied')
-    ttk.Button(buttons,text='Copy OBS file path',command=clipboard).pack(side='left');
+        config.update(auto=auto.get(),technical=tech.get(),format=fmt.get(),jar=jar.get(),world=str(worlds[wc.current()]) if 0<=wc.current()<len(worlds) else config.get('world',''),player=str(pfiles[pc.current()]) if 0<=pc.current()<len(pfiles) else config.get('player',''));CONFIG.write_text(json.dumps(config,indent=2),encoding='utf-8')
     def select_players():
         nonlocal pfiles
         if wc.current()<0:return
-        previous=player.get();pfiles=players(worlds[wc.current()]);pc['values']=[p.stem for p in pfiles]; chosen=next((i for i,p in enumerate(pfiles) if str(p)==config.get('player') or p.stem==previous),0)
-        if pfiles:pc.current(chosen)
+        pfiles=players(worlds[wc.current()]);pc['values']=[p.stem for p in pfiles];idx=next((i for i,p in enumerate(pfiles) if str(p)==config.get('player')),0)
+        if pfiles:pc.current(idx)
         else:player.set('No player save yet')
     def scan():
         nonlocal worlds,last_scan
-        old=str(worlds[wc.current()]) if 0<=wc.current()<len(worlds) else config.get('world','');worlds=discover(config.get('roots',[]));wc['values']=[f'{w.name}  |  {w.parent.parent}' for w in worlds];last_scan=time.monotonic()
-        if worlds:
-            i=0 if auto.get() else next((i for i,w in enumerate(worlds) if str(w)==old),0);wc.current(i);select_players();status.set('World found')
-        else:world.set('No worlds found');status.set('Add your saves or instance folder in Settings')
-    def manual(event=None):auto.set(False);select_players();save()
+        old=str(worlds[wc.current()]) if 0<=wc.current()<len(worlds) else config.get('world','');worlds=discover(config.get('roots',[]));wc['values']=[f'{w.name}   •   {w.parent.parent.name}' for w in worlds];last_scan=time.monotonic()
+        if worlds:wc.current(0 if auto.get() else next((i for i,w in enumerate(worlds) if str(w)==old),0));select_players()
+        else:world.set('No worlds found');status.set('Add a Minecraft folder in Settings')
+    def manual(e=None):auto.set(False);select_players();save()
     wc.bind('<<ComboboxSelected>>',manual);pc.bind('<<ComboboxSelected>>',lambda e:save())
-    ttk.Checkbutton(settings,text='Automatically select most recently used world',variable=auto,command=lambda:(save(),scan())).pack(anchor='w',pady=5);ttk.Checkbutton(settings,text='Include technical advancements without a display',variable=tech,command=save).pack(anchor='w',pady=5);ttk.Label(settings,text='Overlay format').pack(anchor='w',pady=(12,0));fc=ttk.Combobox(settings,textvariable=fmt,values=['Completed / total','Completed only','Percentage'],state='readonly');fc.pack(fill='x');fc.bind('<<ComboboxSelected>>',lambda e:save());ttk.Label(settings,text='Additional Minecraft / saves / instances folders').pack(anchor='w',pady=(12,4));lb=tk.Listbox(settings,height=4,bg='#252b39',fg='white',selectbackground='#45516a');lb.pack(fill='x');
+    settings=views['Settings'];label(settings,'Make it yours',24,INK,BG,True).pack(anchor='w',pady=(0,12));b,f=card(settings);b.pack(fill='both',expand=True);ttk.Checkbutton(f,text='Automatically select latest saved world',variable=auto,command=lambda:(save(),scan())).pack(anchor='w',pady=5);ttk.Checkbutton(f,text='Include technical advancements',variable=tech,command=save).pack(anchor='w',pady=5);label(f,'Overlay format',11,bold=True).pack(anchor='w',pady=(12,4));fc=ttk.Combobox(f,textvariable=fmt,values=['Completed / total','Completed only','Percentage'],state='readonly');fc.pack(fill='x');fc.bind('<<ComboboxSelected>>',lambda e:save());label(f,'Additional Minecraft folders',11,bold=True).pack(anchor='w',pady=(12,4));lb=tk.Listbox(f,height=3,bg=WHITE,fg=INK,highlightthickness=0,relief='flat',selectbackground=ACC);lb.pack(fill='x');
     def update_roots():lb.delete(0,'end');[lb.insert('end',x) for x in config.get('roots',[])];save();scan()
     def add_root():
         p=filedialog.askdirectory()
         if p:config.setdefault('roots',[]).append(p);update_roots()
     def remove_root():
         if lb.curselection():config['roots'].pop(lb.curselection()[0]);update_roots()
-    rb=ttk.Frame(settings);rb.pack(fill='x');ttk.Button(rb,text='Add folder',command=add_root).pack(side='left');ttk.Button(rb,text='Remove',command=remove_root).pack(side='left',padx=8);[lb.insert('end',x) for x in config.get('roots',[])];ttk.Label(settings,text='Minecraft JAR override (optional)').pack(anchor='w',pady=(12,0));ttk.Entry(settings,textvariable=jar).pack(fill='x');
-    def pick_jar():
+    r=tk.Frame(f,bg=PAPER);r.pack(fill='x',pady=4);button(r,'Add folder',add_root)[0].pack(side='left');button(r,'Remove',remove_root)[0].pack(side='left',padx=8);[lb.insert('end',x) for x in config.get('roots',[])];label(f,'Minecraft JAR override',11,bold=True).pack(anchor='w',pady=(10,4));ttk.Entry(f,textvariable=jar).pack(fill='x')
+    def pick():
         p=filedialog.askopenfilename(filetypes=[('Minecraft JAR','*.jar')]);
         if p:jar.set(p);save()
-    jb=ttk.Frame(settings);jb.pack(fill='x');ttk.Button(jb,text='Browse JAR',command=pick_jar).pack(side='left');ttk.Button(jb,text='Clear override',command=lambda:(jar.set(''),save())).pack(side='left',padx=8)
-    ttk.Label(helpf,text='Connect to OBS Studio',font=('Segoe UI',19,'bold')).pack(anchor='w');ttk.Label(helpf,text='1. Open OBS and add a Text (GDI+) source.\n2. Enable Read from file.\n3. Paste the path below and select counter.txt.\n4. Choose your font and size. Keep AdvLive open.\n\nUpdates follow Minecraft saves. An incomplete catalog is marked\nunknown rather than showing a misleading total.',justify='left').pack(anchor='w',pady=14);ttk.Entry(helpf,textvariable=tk.StringVar(value=str(OUT)),state='readonly').pack(fill='x');ttk.Button(helpf,text='Copy path',command=clipboard).pack(anchor='w',pady=8)
+    r=tk.Frame(f,bg=PAPER);r.pack(fill='x',pady=4);button(r,'Browse JAR',pick)[0].pack(side='left');button(r,'Clear',lambda:(jar.set(''),save()))[0].pack(side='left',padx=8)
+    obs=views['OBS Studio'];label(obs,'Ready for the spotlight',24,INK,BG,True).pack(anchor='w',pady=(0,12));b,f=card(obs);b.pack(fill='x');label(f,'Connect your overlay',17,bold=True).pack(anchor='w');label(f,'1. Add a Text (GDI+) source in OBS.\n2. Enable Read from file.\n3. Select the counter.txt file below.\n4. Choose your font, size and colour.',12,justify='left').pack(anchor='w',pady=15);ttk.Entry(f,textvariable=tk.StringVar(value=str(OUT)),state='readonly').pack(fill='x');button(f,'Copy file path',copy,True)[0].pack(anchor='w',pady=10);label(f,'Keep AdvLive running while you stream. Updates follow game saves.',10,MUTED,wraplength=520,justify='left').pack(anchor='w')
+    b,f=card(obs);b.pack(fill='x',pady=12);label(f,'OVERLAY PREVIEW',9,MUTED,bold=True).pack(anchor='w');label(f,textvariable=score,size=36,fg=ACC,bold=True).pack(pady=15)
     def worker(w,p,j,t):
         try:q.put((w,p,count(w,p,j,t),None))
         except Exception as e:q.put((w,p,None,str(e)))
     def tick():
-        nonlocal busy
+        nonlocal busy,percent,last_text
         try:
             w,p,result,error=q.get_nowait();busy=False
-            if running.get() and wc.current()>=0 and worlds[wc.current()]==w and (pfiles[pc.current()] if pc.current()>=0 else None)==p:
+            if running and 0<=wc.current()<len(worlds) and worlds[wc.current()]==w and (pfiles[pc.current()] if 0<=pc.current()<len(pfiles) else None)==p:
                 if error:status.set('Waiting / error: '+error)
                 else:
-                    n,total,v,warnings=result;known=not warnings and total>0; percent=100*n/total if known else 0; text=(f'{n} / {total}' if known else f'{n} / ?') if fmt.get()=='Completed / total' else (str(n) if known else f'{n}+') if fmt.get()=='Completed only' else f'{percent:.1f}%' if known else '?%';score.set(text);bar['value']=percent;detail.set(f'Minecraft {v} • {total} indexed • '+(f'{percent:.1f}% complete' if known else 'catalog incomplete'));status.set('; '.join(warnings) if warnings else 'Tracking saved progress' if p else 'Waiting for first player save');
-                    if not OUT.exists() or OUT.read_text(encoding='utf-8')!=text:
-                        tmp=OUT.with_suffix('.tmp');tmp.write_text(text,encoding='utf-8');os.replace(tmp,OUT)
+                    n,total,v,warnings=result;known=not warnings and total>0;percent=100*n/total if known else 0;text=(f'{n} / {total}' if known else f'{n} / ?') if fmt.get()=='Completed / total' else (str(n) if known else f'{n}+') if fmt.get()=='Completed only' else f'{percent:.1f}%' if known else '?%';score.set(text);detail.set(f'Minecraft {v}  •  '+(f'{total-n} remaining' if known else 'Catalog incomplete'));status.set('; '.join(warnings) if warnings else 'Tracking saved progress' if p else 'Waiting for first player save');draw()
+                    if last_text!=text or not OUT.exists():tmp=OUT.with_suffix('.tmp');tmp.write_text(text,encoding='utf-8');os.replace(tmp,OUT);last_text=text
         except queue.Empty:pass
         except Exception as e:status.set(str(e))
-        if running.get() and not busy:
+        if running and not busy:
             if time.monotonic()-last_scan>12:scan()
-            if wc.current()>=0:
+            if 0<=wc.current()<len(worlds):
                 if not pfiles:select_players()
-                w=worlds[wc.current()];p=pfiles[pc.current()] if pc.current()>=0 else None;busy=True;threading.Thread(target=worker,args=(w,p,jar.get(),tech.get()),daemon=True).start()
+                w=worlds[wc.current()];p=pfiles[pc.current()] if 0<=pc.current()<len(pfiles) else None;busy=True;threading.Thread(target=worker,args=(w,p,jar.get(),tech.get()),daemon=True).start()
         root.after(1500,tick)
-    root.protocol('WM_DELETE_WINDOW',lambda:(save(),root.destroy()));scan();tick();root.mainloop()
+    root.protocol('WM_DELETE_WINDOW',lambda:(save(),root.destroy()));show('Overview');scan();tick();root.mainloop()
 if __name__=='__main__':main()
