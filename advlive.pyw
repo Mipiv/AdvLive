@@ -198,7 +198,7 @@ def main():
         bg=parent.cget('bg');c=tk.Canvas(parent,width=width,height=43,bg=bg,highlightthickness=0,cursor='hand2',takefocus=True);fill=ACC if primary else SOFT;shape=rounded(c,1,1,width-2,41,14,fill);t=c.create_text(width/2,21,text=tr(text),fill=BG if primary else INK,font=('Segoe UI',10,'bold'));c.bind('<Enter>',lambda e:c.itemconfigure(shape,fill='#299c8e' if primary else '#35505e'));c.bind('<Leave>',lambda e:c.itemconfigure(shape,fill=fill));c.bind('<Button-1>',lambda e:cmd());c.bind('<Return>',lambda e:cmd());localized.append((lambda v,c=c,t=t:c.itemconfigure(t,text=v),text));return c,t
     def card(parent):
         border=tk.Frame(parent,bg=SOFT,padx=1,pady=1);inner=tk.Frame(border,bg=PAPER,padx=22,pady=17);inner.pack(fill='both',expand=True);return border,inner
-    shell=tk.Frame(root,bg=BG,padx=24,pady=22);shell.pack(fill='both',expand=True);header=tk.Frame(shell,bg=BG);header.pack(fill='x',pady=(0,20));label(header,'AdvLive',30,INK,BG,True).pack(side='left');label(header,'STUDIO  /  1.3.0 ALPHA',10,MUTED,BG,True).pack(side='right',pady=10)
+    shell=tk.Frame(root,bg=BG,padx=24,pady=22);shell.pack(fill='both',expand=True);header=tk.Frame(shell,bg=BG);header.pack(fill='x',pady=(0,20));label(header,'AdvLive',30,INK,BG,True).pack(side='left');label(header,'STUDIO  /  1.3.1 ALPHA',10,MUTED,BG,True).pack(side='right',pady=10)
     body=tk.Frame(shell,bg=BG);body.pack(fill='both',expand=True);rail=tk.Frame(body,bg=BG,width=186);rail.pack(side='left',fill='y',padx=(0,18));rail.pack_propagate(False);label(rail,'WORKSPACE',9,MUTED,BG,True).pack(anchor='w',pady=(8,10));pages=tk.Frame(body,bg=BG);pages.pack(side='left',fill='both',expand=True);views={};nav={}
     def show(name):
         for v in views.values():v.pack_forget()

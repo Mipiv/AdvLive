@@ -9,3 +9,6 @@ Windows desktop advancement tracker for OBS. Build using GitHub Actions (windows
 - OBS: copy the counter.txt path, add Text (GDI+), enable Read from file. Keep the app running.
 
 Build: upload six root files to the existing repository and run Build AdvLive installer. Download artifact and extract setup EXE. Windows runtime has not been tested for this update. No network requests or telemetry in the app.
+
+### Installer 1.3.1
+NSIS Modern UI welcome and finish pages, installed-version detection through HKCU, repair, reinstall and uninstall. Close AdvLive before maintenance. Repair overwrites bundled files; reinstall removes the bundled runtime and executable first. User settings and Minecraft saves are retained. Build via existing GitHub Actions workflow. Windows installer execution has not yet been tested.
